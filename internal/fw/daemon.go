@@ -303,7 +303,7 @@ func runScheduler(ctx context.Context, d *DB, cfg *Config) {
 			}
 
 			if cfg.AIEnabled && cfg.AICommand != "" {
-				ai, err := RunAI(ctx, cfg.AICommand, cfg.AIPrompt, b.Summary)
+				ai, err := RunAI(ctx, cfg.AICommand, cfg.AIPrompt, summaryInput(cfg, b))
 				if err != nil {
 					slog.Warn("ai summary", "err", err)
 				} else if ai != "" {
