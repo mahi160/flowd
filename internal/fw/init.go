@@ -142,7 +142,7 @@ type aiPreset struct {
 }
 
 var aiPresets = []aiPreset{
-	{name: "pi", binary: "pi", command: "pi -p --model haiku"},
+	{name: "pi", binary: "pi", command: "pi -p --no-tools --no-session --model haiku"},
 	{name: "claude", binary: "claude", command: "claude --print"},
 	{name: "gemini", binary: "gemini", command: "gemini -p --model gemini-2.0-flash-lite"},
 	{name: "llm", binary: "llm", command: "llm -m gpt-4o-mini"},

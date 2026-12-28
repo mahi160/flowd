@@ -143,7 +143,7 @@ machine_name: macbook
 
 # AI: any stdin→stdout CLI works
 ai_enabled: true
-ai_command: "pi -p --model haiku"     # or: gemini -p --model gemini-2.0-flash
+ai_command: "pi -p --no-tools --no-session --model haiku"  # or: gemini -p --model gemini-2.0-flash
 ai_prompt:  "Summarize this coding session in 2 short sentences."
 
 # AI session transcript paths (for token/cost tracking)
@@ -156,14 +156,16 @@ ai_session_paths:
 
 When `ai_enabled: true`, flowd:
 
-- Appends a per-block AI summary (blockquote) in the journal after each 30-min block.
+- Appends a per-block AI summary (blockquote) in the journal after each 30-min block. The
+  model gets the block's numbers, your commit subjects and your pi session titles (the session
+  name, else the first line of its first prompt, up to 100 characters).
 - Generates a **today/yesterday standup** (git commits + tracked time per project) shown
   in the dashboard and as a roll-up header in the journal.
 
 Any tool that reads stdin and writes to stdout works as `ai_command`:
 
 ```yaml
-ai_command: "pi -p --model haiku"              # pi
+ai_command: "pi -p --no-tools --no-session --model haiku"  # pi
 ai_command: "claude --print"                   # Claude Code
 ai_command: "gemini -p --model gemini-2.0-flash"  # Gemini
 ai_command: "llm -m gpt-4o-mini"               # llm

@@ -29,6 +29,7 @@ type Block struct {
 	OS         string         `json:"os,omitempty"`
 	ByMachine  map[string]int `json:"by_machine,omitempty"` // minutes per machine (multi-device)
 	Summary    string         `json:"-"`
+	Commits    []string       `json:"-"` // "repo: subject", context for the AI summary
 	AISummary  string         `json:"ai_summary,omitempty"`
 }
 
@@ -139,10 +140,6 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 	}
 
 	// gather language + git data per unique repo
-	// Always use UTC when passing timestamps to git --since/--until.
-	// The format string has a literal 'Z' suffix, so the time MUST be UTC first.
-	since := start.UTC().Format("2006-01-02T15:04:05Z")
-	until := end.UTC().Format("2006-01-02T15:04:05Z")
 	for repo, cwd := range repoCwd {
 		root := RepoRoot(cwd)
 		if root == "" {
@@ -151,7 +148,16 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 		if b.Repo == repo && b.Branch == "" {
 			b.Branch = CurrentBranch(root)
 		}
-		stats := DiffStat(root, since, until)
+		stats := map[string]FileStat{}
+		for _, c := range OwnCommits(root, start, end) {
+			b.Commits = append(b.Commits, repo+": "+c.Subject)
+			for file, s := range c.Files {
+				total := stats[file]
+				total.Added += s.Added
+				total.Removed += s.Removed
+				stats[file] = total
+			}
+		}
 		b.FilesAdded += len(stats)
 		for _, s := range stats {
 			b.LinesAdded += s.Added
