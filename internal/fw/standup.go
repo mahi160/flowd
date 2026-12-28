@@ -215,7 +215,8 @@ func commitsForBlocks(blocks []Block, repoName string, since time.Time) []Commit
 		if root == "" || filepath.Base(root) != repoName {
 			continue
 		}
-		return RecentCommits(root, since, 20)
+		commits := OwnCommits(root, since, time.Now())
+		return commits[:min(len(commits), 20)]
 	}
 	return nil
 }

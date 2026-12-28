@@ -198,7 +198,7 @@ const gitTimeout = 5 * time.Second
 
 // gitQuery runs a read-only git command in dir with gitTimeout applied and
 // returns trimmed stdout, or "" on any error. It is the canonical runner for
-// the metadata queries below (RepoRoot, CurrentBranch, DiffStat, …).
+// the metadata queries below (RepoRoot, CurrentBranch, OwnCommits, …).
 func gitQuery(dir string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
@@ -256,52 +256,41 @@ func parseNumstat(s string, files map[string]FileStat) {
 	}
 }
 
-// Commit holds a single git commit summary used for standup generation.
+// Commit is one of the user's own commits.
 type Commit struct {
 	Hash    string
-	Author  string
 	Subject string
-	Date    string // ISO 8601
+	Files   map[string]FileStat
 }
 
-// RecentCommits returns commits in the repo made since the given time.
-// Returns at most maxCount commits (most recent first). Returns nil (not an
-// error) when the repo has no commits or git is unavailable.
-func RecentCommits(repo string, since time.Time, maxCount int) []Commit {
-	if maxCount <= 0 {
-		maxCount = 50
-	}
-	// Format: hash\x1fauthor\x1fdate\x1fsubject\n
-	out := gitQuery(repo, "log",
+// OwnCommits returns the non-merge commits on HEAD that the repo's configured
+// user authored in [since, until), newest first. Author time and email keep out
+// pulled work by others and old commits re-dated by a rebase. Only committed
+// work counts, so blocks never count the same diff twice. Returns nil when git
+// is unavailable.
+func OwnCommits(repo string, since, until time.Time) []Commit {
+	email := gitQuery(repo, "config", "user.email")
+	// --since filters on commit time, which is never before the author time.
+	out := gitQuery(repo, "log", "--no-merges", "--numstat",
 		"--since="+since.UTC().Format("2006-01-02T15:04:05Z"),
-		fmt.Sprintf("--max-count=%d", maxCount),
-		"--pretty=format:%h\x1f%an\x1f%aI\x1f%s")
-	if out == "" {
-		return nil
-	}
+		"--pretty=format:%x1e%h%x1f%at%x1f%ae%x1f%s")
 	var commits []Commit
-	for _, line := range strings.Split(out, "\n") {
-		parts := strings.SplitN(line, "\x1f", 4)
+	for _, record := range strings.Split(out, "\x1e") {
+		header, numstat, _ := strings.Cut(record, "\n")
+		parts := strings.SplitN(header, "\x1f", 4)
 		if len(parts) < 4 {
 			continue
 		}
-		commits = append(commits, Commit{
-			Hash:    parts[0],
-			Author:  parts[1],
-			Date:    parts[2],
-			Subject: parts[3],
-		})
+		authored, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || authored < since.Unix() || authored >= until.Unix() {
+			continue
+		}
+		if email != "" && !strings.EqualFold(parts[2], email) {
+			continue
+		}
+		files := map[string]FileStat{}
+		parseNumstat(numstat, files)
+		commits = append(commits, Commit{Hash: parts[0], Subject: parts[3], Files: files})
 	}
 	return commits
-}
-
-// DiffStat returns per-file added/removed lines for commits in [since, until].
-// Only committed work is counted — uncommitted diffs are intentionally excluded
-// to prevent double-counting across block boundaries.
-func DiffStat(repo, sinceISO, untilISO string) map[string]FileStat {
-	files := map[string]FileStat{}
-	parseNumstat(gitQuery(repo, "log",
-		"--since="+sinceISO, "--until="+untilISO,
-		"--pretty=tformat:", "--numstat"), files)
-	return files
 }

@@ -76,6 +76,9 @@ func LoadConfig(path string) (*Config, error) {
 	for i, d := range cfg.WatchDirs {
 		cfg.WatchDirs[i] = expandHome(d)
 	}
+	for tool, dir := range cfg.AISessionPaths {
+		cfg.AISessionPaths[tool] = expandHome(dir)
+	}
 	if cfg.MachineName == "" {
 		cfg.MachineName = DefaultConfig().MachineName
 	}
