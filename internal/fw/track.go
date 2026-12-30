@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,7 @@ type Tracker struct {
 	nvimCache map[string]nvimCacheEntry
 	pollCount int // used to schedule periodic cache cleanup
 	agents    *agentWatcher
+	rexTTYs   rexTTYs // Linux only
 }
 
 func NewTracker(d *DB, pollSec, idleSec int, watchDirs []string) *Tracker {
@@ -144,9 +146,17 @@ func (t *Tracker) Run(ctx context.Context) {
 // activePane returns the pane the user is looking at and the seconds since
 // their last input, or nil when neither Rex nor tmux has one.
 //
-// Rex wins while it is the frontmost app, unless its focused pane runs tmux:
-// then tmux knows the real pane.
-func activePane() (*Pane, int) {
+// On macOS Rex wins while it is the frontmost app, unless its focused pane runs
+// tmux: then tmux knows the real pane. On Linux the latest input wins.
+func (t *Tracker) activePane() (*Pane, int) {
+	if runtime.GOOS == "linux" {
+		tp, tmuxIdle := tmuxPane()
+		rp, rexIdle := t.rexTTYs.pane(t.idleSec)
+		if rp != nil && (tp == nil || rexIdle < tmuxIdle) {
+			return rp, rexIdle
+		}
+		return tp, tmuxIdle
+	}
 	if RexFrontmost() {
 		p, idle, err := RexPane()
 		if err != nil {
@@ -157,6 +167,10 @@ func activePane() (*Pane, int) {
 			return p, idle
 		}
 	}
+	return tmuxPane()
+}
+
+func tmuxPane() (*Pane, int) {
 	session, idle := AttachedSession()
 	if session == "" {
 		return nil, 0
@@ -187,9 +201,9 @@ func (t *Tracker) poll() {
 		}
 	}
 
-	p, idle := activePane()
+	p, idle := t.activePane()
 	// Before the early returns: agents work while the user is elsewhere.
-	t.sampleAgents(p)
+	t.sampleAgents(p, idle)
 	if p == nil {
 		if t.last != nil {
 			slog.Debug("no tmux or rex pane in use")
@@ -257,12 +271,12 @@ func (t *Tracker) poll() {
 
 // sampleAgents records which agents are working or waiting on the user. p is
 // the pane in front of them, nil if they're outside Rex and tmux.
-func (t *Tracker) sampleAgents(p *Pane) {
+func (t *Tracker) sampleAgents(p *Pane, idle int) {
 	focused := ""
 	if p != nil {
 		focused = p.PaneID
 	}
-	working, waiting := t.agents.sample(focused, t.userPresent(), t.inWatchDirs, time.Now())
+	working, waiting := t.agents.sample(focused, t.userPresent(p, idle), t.inWatchDirs, time.Now())
 	if len(working)+len(waiting) == 0 {
 		return
 	}
@@ -270,8 +284,12 @@ func (t *Tracker) sampleAgents(p *Pane) {
 	t.write(EvAgents, "", string(meta))
 }
 
-// userPresent reports whether someone is at the machine, in any app.
-func (t *Tracker) userPresent() bool {
+// userPresent reports whether someone is at the machine, in any app. A Linux
+// server only knows that from input to the pane in use.
+func (t *Tracker) userPresent(p *Pane, paneIdle int) bool {
+	if runtime.GOOS == "linux" {
+		return p != nil && (t.idleSec <= 0 || paneIdle < t.idleSec)
+	}
 	idle, err := systemIdleSec()
 	if err != nil {
 		return false

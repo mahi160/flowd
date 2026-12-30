@@ -54,12 +54,21 @@ Recommended standup commands:
 | Gemini | `gemini -p --model gemini-2.0-flash` |
 | llm | `llm -m gpt-4o-mini` |
 
+## Sharing a journal between machines
+
+Point every machine's `git_remote` at the same repo and give each its own
+`machine_name`: each writes only its own folder. `README.md` totals the month
+across all of them. Update every machine before the second one starts pushing:
+versions up to 0.17 cannot merge the shared README.
+
 ## Idle detection
 
 On **macOS**, flowd also pauses tracking when the laptop lid is closed
 (detected via IOKit's `AppleClamshellState`).
 
-On **Linux**, only `idle_threshold_sec` is used. If your screen locks and
+On **Linux**, only `idle_threshold_sec` is used. For Rex panes, idle time is the
+time since the last input to the pane's terminal, so reading without typing or
+scrolling counts as idle once the threshold passes. If your screen locks and
 you step away, any gap longer than `idle_threshold_sec` is automatically
 excluded from focused-minute counting.
 

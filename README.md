@@ -41,7 +41,7 @@ Sample journal entry:
 ## Requirements
 
 - macOS or Linux
-- tmux, or [Rex](https://www.superlogical.com/rex) on macOS
+- tmux or [Rex](https://www.superlogical.com/rex)
 - git (with a verified email on your GitHub account)
 
 flowd only tracks Rex and tmux panes. If you work outside them, it won't see it.

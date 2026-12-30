@@ -16,8 +16,21 @@ The preference is **undocumented**. If an update renames it, Rex tracking
 stops (tmux tracking is unaffected) and `fw --debug` logs
 `rex visible session`. Replace it as soon as Rex exposes this.
 
-Known gaps: the Quick Terminal keeps its session elsewhere, and panes on
-remote hosts or viewed from iOS are not tracked.
+## Linux
+
+A Linux server has no frontmost app to ask, so the terminals answer. The kernel
+stamps a tty's access time when a program reads input from it (at most 8 s late;
+output does not touch it). The pane with the latest input is the one in use,
+whichever client typed: Mac, iPad or phone. Panes running tmux are left to tmux,
+and between Rex and tmux the latest input wins.
+
+The cost: reading and scrolling send no input, so they do not count past the
+idle threshold, and `rex send` from a script looks like typing.
+
+## Known gaps
+
+On macOS the Quick Terminal keeps its session elsewhere, and panes on remote
+hosts are not tracked there: run flowd on that host instead.
 
 **Considered alternative:** a long-running `rex do` script reacting to events.
 Rejected: events show what programs do, not what the user is looking at, so it

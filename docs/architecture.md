@@ -11,6 +11,7 @@ fw (binary)
     │   ├── daemon.go       — process lifecycle, signal handling, goroutine wiring
     │   ├── track.go        — pane poller (Tracker) + proctree AI-CLI resolver
     │   ├── rex.go          — Rex pane, visible session and idle time (macOS)
+    │   ├── rextty.go       — Rex pane last typed in (Linux)
     │   ├── agents.go       — agent working / waiting time from `rex events`
     │   ├── proctree.go     — walks /proc (Linux) or ps (macOS) to detect AI CLIs
     │   ├── nvim.go         — reads plugin/flowd.lua state files for nvim panes
