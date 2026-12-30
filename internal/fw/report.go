@@ -95,15 +95,20 @@ func TextReport(blocks []Block, label string) string {
 		return fmt.Sprintf("no blocks for %s\n", label)
 	}
 	var sb strings.Builder
-	total := 0
+	total, agents, waiting := 0, 0, 0
 	fmt.Fprintf(&sb, "=== %s ===\n\n", label)
 	for _, b := range blocks {
 		fmt.Fprintf(&sb, "%s → %s  %-20s focus:%dm  switches:%d\n",
 			b.StartTS.Local().Format("15:04"), b.EndTS.Local().Format("15:04"),
 			b.Repo, b.FocusedMin, b.Switches)
 		total += b.FocusedMin
+		agents += b.AgentMin
+		waiting += b.AgentWaitMin
 	}
 	fmt.Fprintf(&sb, "\ntotal: %d blocks, %d focused minutes\n", len(blocks), total)
+	if line := agentLine(agents, waiting); line != "" {
+		fmt.Fprintf(&sb, "agents: %s\n", line)
+	}
 	return sb.String()
 }
 

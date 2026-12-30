@@ -130,11 +130,14 @@ func buildDaySection(day time.Time, blocks []Block, standupText string) string {
 
 	// Roll-up line.
 	totalMin, totalSwitches := 0, 0
+	agentMin, waitMin := 0, 0
 	langTotals := map[string]int{}
 	repoTotals := map[string]int{}
 	for _, b := range blocks {
 		totalMin += b.FocusedMin
 		totalSwitches += b.Switches
+		agentMin += b.AgentMin
+		waitMin += b.AgentWaitMin
 		for k, v := range b.Languages {
 			langTotals[k] += v
 		}
@@ -154,6 +157,9 @@ func buildDaySection(day time.Time, blocks []Block, standupText string) string {
 		sb.WriteString("\n")
 	} else if langLine := topLine(langTotals, "min"); langLine != "" {
 		fmt.Fprintf(&sb, "**Languages:** %s\n", langLine)
+	}
+	if line := agentLine(agentMin, waitMin); line != "" {
+		fmt.Fprintf(&sb, "**Agents:** %s\n", line)
 	}
 	sb.WriteString("\n")
 

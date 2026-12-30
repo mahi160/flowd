@@ -287,6 +287,46 @@ func writeGitignore(repoPath string) error {
 	return os.WriteFile(path, []byte(merged), 0640)
 }
 
+// SetupRexAutostart appends `fw start` to Rex's init.lua, which the Rex server
+// runs when it loads. A login shell gives the daemon the user's PATH.
+func SetupRexAutostart() error {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".config")
+	}
+	conf := filepath.Join(dir, "rex", "init.lua")
+
+	existing, err := os.ReadFile(conf)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if strings.Contains(string(existing), "flowd") {
+		fmt.Println("  rex autostart already configured")
+		return nil
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve executable: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(conf), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(conf, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	line := fmt.Sprintf("\n-- flowd: start activity tracker with Rex\nrex.exec({ os.getenv(\"SHELL\") or \"/bin/sh\", \"-lic\", %q }, { timeout = 15 })\n", `"`+exe+`" start`)
+	if _, err := f.WriteString(line); err != nil {
+		return err
+	}
+	fmt.Printf("  added fw start to %s\n", conf)
+	return nil
+}
+
 func AskTmuxAutostart() bool {
 	return askBool(bufio.NewReader(os.Stdin), "start fw automatically when tmux starts", true)
 }

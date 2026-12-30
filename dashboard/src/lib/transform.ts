@@ -57,6 +57,7 @@ export function transform(raw: RawPayload = {}, period: string = "today") {
       added:   p.lines_added   || 0,
       removed: p.lines_removed || 0,
     },
+    agents: { workingMin: p.agent_min || 0, waitingMin: p.agent_wait_min || 0 },
     topRepo:   { name: p.top_repo || "—", branch: p.top_branch || "" },
     byProject: list(p.by_project),
     byCommand: list(p.by_tool),

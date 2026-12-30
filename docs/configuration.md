@@ -8,7 +8,7 @@ Run `fw init` to generate it interactively, or create it manually.
 
 ```yaml
 # ── Tracking ──────────────────────────────────────────────────────────────
-poll_interval_sec: 3       # how often to sample the active tmux pane
+poll_interval_sec: 3       # how often to sample the focused Rex or tmux pane
 focus_block_min:   30      # focused minutes that trigger one block + commit
 idle_threshold_sec: 120    # pane-quiet seconds before pausing tracking
 

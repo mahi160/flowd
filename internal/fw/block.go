@@ -28,9 +28,14 @@ type Block struct {
 	Machine    string         `json:"machine,omitempty"`
 	OS         string         `json:"os,omitempty"`
 	ByMachine  map[string]int `json:"by_machine,omitempty"` // minutes per machine (multi-device)
-	Summary    string         `json:"-"`
-	Commits    []string       `json:"-"` // "repo: subject", context for the AI summary
-	AISummary  string         `json:"ai_summary,omitempty"`
+	Tasks      map[string]int `json:"tasks,omitempty"`      // focused minutes per named session
+	// Agent minutes add up across agents and are not part of FocusedMin.
+	AgentMin     int            `json:"agent_min,omitempty"`      // agents working
+	AgentWaitMin int            `json:"agent_wait_min,omitempty"` // stopped agents not yet looked at
+	ByAgent      map[string]int `json:"by_agent,omitempty"`       // working minutes per session
+	Summary      string         `json:"-"`
+	Commits      []string       `json:"-"` // "repo: subject", context for the AI summary
+	AISummary    string         `json:"ai_summary,omitempty"`
 }
 
 // BuildBlock aggregates events in [start, end). When persist is true,
@@ -48,6 +53,7 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 		StartTS: start, EndTS: end,
 		ByTool: map[string]int{}, ByProject: map[string]int{},
 		Languages: map[string]int{}, ByMachine: map[string]int{},
+		Tasks: map[string]int{}, ByAgent: map[string]int{},
 	}
 	repoCt := map[string]int{}
 	projCt := map[string]int{}
@@ -57,6 +63,7 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 	cwdNoRepo := map[string]int{}     // cwd → editor ticks (no git repo)
 	nvimLangTicks := map[string]int{} // filetype → ticks (from nvim plugin; bypasses git-diff)
 	activeTicks := 0
+	agentTicks, waitTicks := 0, 0
 
 	secPerTick := pollSec
 	if secPerTick <= 0 {
@@ -70,6 +77,20 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 		}
 		if typ == EvSessionChange {
 			b.Switches++
+		}
+		if typ == EvAgents {
+			var a agentTick
+			if err := json.Unmarshal([]byte(meta), &a); err != nil {
+				slog.Warn("unmarshal agent meta", "err", err)
+				continue
+			}
+			agentTicks += len(a.Working)
+			waitTicks += len(a.Waiting)
+			for _, session := range a.Working {
+				if session != "" {
+					b.ByAgent[session] += secPerTick
+				}
+			}
 		}
 		if typ != EvActive {
 			continue
@@ -85,6 +106,9 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 			cmd = m.Category // fallback for legacy events
 		}
 		b.ByTool[cmd] += secPerTick
+		if task := taskName(m.Session, m.Repo); task != "" {
+			b.Tasks[task] += secPerTick
+		}
 		if m.Machine != "" {
 			b.ByMachine[m.Machine] += secPerTick
 		}
@@ -133,6 +157,10 @@ func BuildBlock(ctx context.Context, d *DB, start, end time.Time, pollSec int, p
 	toMin(b.ByTool)
 	toMin(b.ByProject)
 	toMin(b.ByMachine)
+	toMin(b.Tasks)
+	toMin(b.ByAgent)
+	b.AgentMin = agentTicks * secPerTick / 60
+	b.AgentWaitMin = waitTicks * secPerTick / 60
 	b.Machine = topKey(b.ByMachine)
 	// OS from current platform (events may mix machines; use daemon's own OS)
 	if pl := GetPlatform(); pl != nil {
@@ -285,6 +313,15 @@ func render(b *Block) string {
 	if line := topLine(b.ByProject, "min"); line != "" {
 		fmt.Fprintf(&sb, "**Projects:** %s\n", line)
 	}
+	if line := topLine(b.Tasks, "min"); line != "" {
+		fmt.Fprintf(&sb, "**Tasks:** %s\n", line)
+	}
+	if line := agentLine(b.AgentMin, b.AgentWaitMin); line != "" {
+		if by := topLine(b.ByAgent, "min"); by != "" {
+			line += " (" + by + ")"
+		}
+		fmt.Fprintf(&sb, "**Agents:** %s\n", line)
+	}
 	if line := topLine(b.ByTool, "min"); line != "" {
 		fmt.Fprintf(&sb, "**Tools:** %s\n", line)
 	}
@@ -295,6 +332,25 @@ func render(b *Block) string {
 		fmt.Fprintf(&sb, "**Code:** %d files (+%d −%d)\n", b.FilesAdded, b.LinesAdded, b.LinesDel)
 	}
 	return sb.String()
+}
+
+// taskName returns the session label when it says more than the repo does,
+// else "": tmux numbers, default labels and repo-named sessions don't.
+func taskName(session, repo string) string {
+	switch {
+	case strings.Trim(session, "0123456789") == "",
+		strings.EqualFold(session, repo),
+		session == "quick-terminal", session == "main", session == "default":
+		return ""
+	}
+	return session
+}
+
+func agentLine(working, waiting int) string {
+	if working == 0 && waiting == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%dmin working, %dmin waiting on you", working, waiting)
 }
 
 func topLine(m map[string]int, unit string) string {
