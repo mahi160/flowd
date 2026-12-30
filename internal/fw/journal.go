@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -86,7 +88,7 @@ func WriteJournal(ctx context.Context, cfg *Config, d *DB, b *Block) error {
 	}
 
 	// Regenerate README — best-effort, don't fail the block write.
-	if err := WriteReadme(ctx, cfg, d); err != nil {
+	if err := WriteReadme(expandHome(cfg.RepoPath)); err != nil {
 		slog.Warn("readme update", "err", err)
 	}
 	return nil
@@ -290,20 +292,40 @@ func dayFromHeading(heading string) time.Time {
 	return t
 }
 
-// WriteReadme regenerates the README.md at the repo root using current-month
-// stats queried directly from the DB (avoids fragile markdown parsing).
-func WriteReadme(ctx context.Context, cfg *Config, d *DB) error {
-	repoPath := expandHome(cfg.RepoPath)
-	totalBlocks, totalDays, focusMin := d.QueryMonthStats(ctx)
+var dayTotalRe = regexp.MustCompile(`(?m)^\*\*Total:\*\* (\d+) min · (\d+) blocks`)
 
+// WriteReadme regenerates README.md with this month's totals across every
+// machine's journal, so machines sharing a repo write the same file. A month
+// with no entries leaves it alone.
+func WriteReadme(repoPath string) error {
 	now := time.Now()
-	focusH := focusMin / 60
-	focusM := focusMin % 60
+	files, err := filepath.Glob(filepath.Join(repoPath, "*", now.Format("2006-01")+".md"))
+	if err != nil {
+		return err
+	}
+	focusMin, blocks := 0, 0
+	days := map[string]bool{}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		for day, section := range splitIntoSections(string(data)) {
+			if m := dayTotalRe.FindStringSubmatch(section); m != nil {
+				min, _ := strconv.Atoi(m[1])
+				n, _ := strconv.Atoi(m[2])
+				focusMin, blocks, days[day] = focusMin+min, blocks+n, true
+			}
+		}
+	}
+	if blocks == 0 {
+		return nil
+	}
 
 	var readme strings.Builder
 	fmt.Fprintf(&readme, "# coding journal\n\n")
 	fmt.Fprintf(&readme, "**%s:** %dh %dm across %d days · %d blocks\n",
-		now.Format("January 2006"), focusH, focusM, totalDays, totalBlocks)
+		now.Format("January 2006"), focusMin/60, focusMin%60, len(days), blocks)
 	fmt.Fprintf(&readme, "\n*Updated automatically by [flowd](https://github.com/mahi160/flowd).*\n")
 
 	return os.WriteFile(filepath.Join(repoPath, "README.md"), []byte(readme.String()), 0640)
@@ -324,15 +346,23 @@ func CommitJournal(ctx context.Context, repoPath, branch string) error {
 	return nil
 }
 
-// PushJournal commits any pending changes, rebases on remote, then pushes.
+// PushJournal commits any pending changes, rebases on the remote, then pushes.
+// Machines sharing a journal only collide on README.md: the local copy wins,
+// then it is regenerated from everyone's entries.
 func PushJournal(ctx context.Context, repoPath, branch string) error {
 	if err := CommitJournal(ctx, repoPath, branch); err != nil {
 		return err
 	}
 	// Rebase on remote before pushing to avoid non-fast-forward rejections.
-	if out, err := runGit(ctx, repoPath, "pull", "--rebase", "origin", branch); err != nil {
+	if out, err := runGit(ctx, repoPath, "pull", "--rebase", "-X", "theirs", "origin", branch); err != nil {
 		slog.Warn("journal pull --rebase", "out", strings.TrimSpace(out))
+		// Never stay mid-rebase: later commits would pile up there, unpushed.
+		_ = git(ctx, repoPath, "rebase", "--abort")
 		// Not fatal — try pushing anyway (e.g. no remote commits yet).
+	} else if err := WriteReadme(repoPath); err != nil {
+		slog.Warn("readme update", "err", err)
+	} else if err := CommitJournal(ctx, repoPath, branch); err != nil {
+		return err
 	}
 	for i := range 3 {
 		if err := git(ctx, repoPath, "push", "origin", branch); err == nil {

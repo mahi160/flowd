@@ -1,6 +1,9 @@
 package fw
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -154,4 +157,64 @@ func TestDayFromHeading_Order(t *testing.T) {
 	if !earlier.Before(later) {
 		t.Errorf("05 Jan should be before 06 Jan")
 	}
+}
+
+// ── two machines, one journal ────────────────────────────────────────────────
+
+func TestPushJournal_SharedByTwoMachines(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, role := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+role+"_NAME", "t")
+		t.Setenv("GIT_"+role+"_EMAIL", "t@example.com")
+	}
+	ctx := context.Background()
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := runGit(ctx, dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	remote := t.TempDir()
+	run(remote, "init", "--bare", "-b", "main")
+
+	// Both start with a plain init, as a machine with a journal folder does.
+	machine := func() string {
+		dir := t.TempDir()
+		run(dir, "init", "-b", "main")
+		run(dir, "remote", "add", "origin", remote)
+		return dir
+	}
+	now := time.Now()
+	record := func(dir, name string, minutes int) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, name), 0750); err != nil {
+			t.Fatal(err)
+		}
+		day := rebuildMonthFile("", now, []Block{fakeBlock(now, "flowd", minutes)}, "")
+		if err := os.WriteFile(filepath.Join(dir, name, now.Format("2006-01")+".md"), []byte(day), 0640); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteReadme(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := PushJournal(ctx, dir, "main"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := run(remote, "show", "main:README.md"); !strings.Contains(got, want) {
+			t.Errorf("remote README lacks %q:\n%s", want, got)
+		}
+	}
+
+	laptop, server := machine(), machine()
+	record(laptop, "laptop", 30)
+	record(server, "server", 45)
+	check("1h 15m across 1 days · 2 blocks")
+	record(laptop, "laptop", 60) // the laptop is behind the server here
+	check("1h 45m across 1 days · 2 blocks")
+	run(remote, "show", "main:server/"+now.Format("2006-01")+".md")
 }

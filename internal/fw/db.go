@@ -139,25 +139,6 @@ func (d *DB) QueryStreak(ctx context.Context) int {
 	return streak
 }
 
-// QueryMonthStats returns block count, active day count, and total focus
-// minutes for the current calendar month — used to generate the README.
-func (d *DB) QueryMonthStats(ctx context.Context) (blocks, days, focusMin int) {
-	now := time.Now().Local() // use local time so month boundary matches the user's calendar
-	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UTC()
-	end := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, now.Location()).UTC()
-
-	d.QueryRowContext(ctx,
-		`SELECT COUNT(*), COALESCE(SUM(focused_minutes), 0) FROM blocks
-		 WHERE start_ts >= ? AND start_ts < ?`,
-		start, end).Scan(&blocks, &focusMin)
-
-	d.QueryRowContext(ctx,
-		`SELECT COUNT(DISTINCT date(start_ts)) FROM blocks
-		 WHERE start_ts >= ? AND start_ts < ?`,
-		start, end).Scan(&days)
-	return
-}
-
 func OpenDB(path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
