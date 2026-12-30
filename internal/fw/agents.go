@@ -1,6 +1,6 @@
 package fw
 
-// Agent time (Rex, macOS). Coding agents report working / blocked / done to
+// Agent time (Rex). Coding agents report working / blocked / done to
 // Rex (OSC 7501). One `rex events --all` stream keeps their state, and the
 // tracker samples it every tick, including panes nobody is looking at.
 
@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"os/exec"
-	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -191,9 +190,6 @@ func (w *agentWatcher) sample(focused string, present bool, watched func(cwd str
 // run follows the Rex server until ctx ends, reconnecting when it goes away.
 // needCwd asks for each agent's directory, for watch_dirs filtering.
 func (w *agentWatcher) run(ctx context.Context, needCwd bool) {
-	if runtime.GOOS != "darwin" {
-		return
-	}
 	for {
 		if err := w.follow(ctx, needCwd); err != nil {
 			slog.Debug("rex events", "err", err)
@@ -241,61 +237,38 @@ func (w *agentWatcher) follow(ctx context.Context, needCwd bool) error {
 // snapshot loads the agents that were already running. Their history is
 // unknown, so stopped ones don't count as waiting.
 func (w *agentWatcher) snapshot(needCwd bool) {
-	var ls struct {
-		Sessions []struct {
-			SessionID string `json:"session_id"`
-			Label     string `json:"label"`
-		} `json:"sessions"`
-	}
-	if err := rexJSON(&ls, "ls", "--json"); err != nil {
-		slog.Debug("rex ls", "err", err)
+	blocks, err := rexTerminals()
+	if err != nil {
+		slog.Debug("rex panes", "err", err)
 		return
 	}
-	for _, s := range ls.Sessions {
-		w.mu.Lock()
-		w.labels[s.SessionID] = s.Label
-		w.mu.Unlock()
-
-		var blocks struct {
-			Blocks []struct {
-				BlockID string `json:"block_id"`
-				Creator string `json:"creator_name"`
-			} `json:"blocks"`
+	for _, b := range blocks {
+		var status struct {
+			Records []agentRecord `json:"records"`
 		}
-		if err := rexJSON(&blocks, "block", "ls", "-s", s.SessionID, "--json"); err != nil {
-			slog.Debug("rex block ls", "err", err)
+		if err := rexJSON(&status, "block", "call", "-s", b.session, "-b", b.block, "program_status"); err != nil {
+			slog.Debug("rex program_status", "err", err)
 			continue
 		}
-		for _, b := range blocks.Blocks {
-			if b.Creator != "com.superlogical.terminal" {
-				continue
-			}
-			var status struct {
-				Records []agentRecord `json:"records"`
-			}
-			if err := rexJSON(&status, "block", "call", "-s", s.SessionID, "-b", b.BlockID, "program_status"); err != nil {
-				slog.Debug("rex program_status", "err", err)
-				continue
-			}
-			w.mu.Lock()
-			isNew := false
-			for _, r := range status.Records {
-				isNew = w.setRecord(s.SessionID, b.BlockID, r, r.ID, time.Now()) || isNew
-			}
-			if p := w.panes[b.BlockID]; p != nil {
-				p.seen = true
-			}
-			w.mu.Unlock()
-			if isNew && needCwd {
-				w.fetchCwd(s.SessionID, b.BlockID)
-			}
+		w.mu.Lock()
+		w.labels[b.session] = b.label
+		isNew := false
+		for _, r := range status.Records {
+			isNew = w.setRecord(b.session, b.block, r, r.ID, time.Now()) || isNew
+		}
+		if p := w.panes[b.block]; p != nil {
+			p.seen = true
+		}
+		w.mu.Unlock()
+		if isNew && needCwd {
+			w.fetchCwd(b.session, b.block)
 		}
 	}
 }
 
 func (w *agentWatcher) fetchCwd(session, block string) {
-	var proc rexProcess
-	if err := rexJSON(&proc, "block", "call", "-s", session, "-b", block, "process"); err != nil {
+	proc, err := rexProcessOf(session, block)
+	if err != nil {
 		slog.Debug("rex agent cwd", "err", err)
 		return
 	}

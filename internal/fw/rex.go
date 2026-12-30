@@ -1,7 +1,8 @@
 package fw
 
-// Rex support (macOS). Unlike tmux, Rex reports no last-input time and no
-// visible session, so both come from macOS. See docs/adr/0004-rex-focus.md.
+// Rex support. Unlike tmux, Rex reports no last-input time and no visible
+// session. On macOS both come from the system; Linux is in rextty.go. See
+// docs/adr/0004-rex-focus.md.
 
 import (
 	"bytes"
@@ -9,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +43,42 @@ type rexProcess struct {
 		Argv0 string `json:"argv0"`
 		Cwd   string `json:"cwd"`
 	} `json:"foreground"`
+}
+
+type rexBlock struct {
+	session, label, block string
+}
+
+// rexTerminals lists every terminal pane of the local Rex server.
+func rexTerminals() ([]rexBlock, error) {
+	var ls struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+			Label     string `json:"label"`
+		} `json:"sessions"`
+	}
+	if err := rexJSON(&ls, "ls", "--json"); err != nil {
+		return nil, err
+	}
+	var out []rexBlock
+	for _, s := range ls.Sessions {
+		var blocks struct {
+			Blocks []struct {
+				BlockID string `json:"block_id"`
+				Creator string `json:"creator_name"`
+			} `json:"blocks"`
+		}
+		if err := rexJSON(&blocks, "block", "ls", "-s", s.SessionID, "--json"); err != nil {
+			slog.Debug("rex block ls", "err", err) // the session may have just closed
+			continue
+		}
+		for _, b := range blocks.Blocks {
+			if b.Creator == "com.superlogical.terminal" {
+				out = append(out, rexBlock{session: s.SessionID, label: s.Label, block: b.BlockID})
+			}
+		}
+	}
+	return out, nil
 }
 
 // RexFrontmost reports whether Rex.app is the frontmost macOS application.
