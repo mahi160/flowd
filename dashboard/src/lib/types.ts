@@ -63,6 +63,8 @@ export type RawPeriodData = {
   files_changed?: number;
   lines_added?: number;
   lines_removed?: number;
+  agent_min?: number;
+  agent_wait_min?: number;
   by_project?: Record<string, number>;
   by_tool?: Record<string, number>;
   languages?: Record<string, number>;

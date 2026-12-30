@@ -2,7 +2,11 @@
 
 ## Tracking loop
 
-Every `poll_interval_sec` (default 3 s), the Tracker:
+Every `poll_interval_sec` (default 3 s), the Tracker picks the pane you are
+looking at. While Rex.app is frontmost (macOS), that is the focused pane of its
+visible session ([ADR-0004](adr/0004-rex-focus.md)); steps 1-3 below are then
+replaced by Rex's own answer, which already names the tool. If that pane runs
+tmux, or Rex is not in front, the Tracker:
 
 1. Calls `tmux list-clients` to find the most-recently-active attached client
    and its idle time. If the client is idle beyond `idle_threshold_sec`
@@ -22,6 +26,24 @@ Every `poll_interval_sec` (default 3 s), the Tracker:
 6. Writes `cwd_change` / `session_change` events when the directory or
    session switches.
 
+## Agent time (Rex)
+
+Coding agents report `working`, `blocked`, `done` or `error` to Rex
+([Program Status](https://www.superlogical.com/rex/docs/build/program-status)).
+The daemon follows `rex events --all`, and each tick writes an `agents` event:
+
+- **Working:** every agent that is running, focused or not, lid closed or not.
+- **Waiting on you:** an agent that stopped (`blocked`, `done`, `error`) and
+  whose pane you have not looked at, counted while you are at the machine in
+  any app, for at most 30 minutes per stop. Agents already stopped when the
+  daemon starts are not counted.
+
+Minutes add up across agents, so they can exceed wall-clock time, and they
+never count towards `focus_block_min`. Agents outside `watch_dirs` are
+ignored. Each agent is labelled with its Rex session name, which is also the
+**task** name for your own focused time. A name that only repeats the repo is
+left out of tasks.
+
 ## Focus block cadence
 
 A separate scheduler goroutine ticks every minute, counting `pane_active`
@@ -31,6 +53,8 @@ events since the last block boundary. When the count × poll interval ≥
 1. **BuildBlock** aggregates all events in the window:
    - `ByTool` — seconds per command (nvim, git, zsh, pi, …) → minutes
    - `ByProject` — seconds per repo → minutes
+   - `Tasks` — seconds per named session → minutes
+   - `AgentMin`, `AgentWaitMin`, `ByAgent` — from `agents` events
    - `Languages` — from git diff stats (lines weighted), nvim plugin
      filetype, or cwd file scan, in that priority order
    - `FilesAdded`, `LinesAdded`, `LinesDel` — from `git log --numstat`

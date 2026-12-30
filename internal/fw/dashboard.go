@@ -72,6 +72,8 @@ type periodData struct {
 	FilesChanged  int                       `json:"files_changed"`
 	LinesAdded    int                       `json:"lines_added"`
 	LinesRemoved  int                       `json:"lines_removed"`
+	AgentMin      int                       `json:"agent_min"`
+	AgentWaitMin  int                       `json:"agent_wait_min"`
 	ByProject     map[string]int            `json:"by_project"`
 	ByTool        map[string]int            `json:"by_tool"`
 	Languages     map[string]int            `json:"languages"`
@@ -125,6 +127,8 @@ func buildPeriodData(period string, blocks []Block, aiRows []aiRawRow, now time.
 		p.FilesChanged += b.FilesAdded
 		p.LinesAdded += b.LinesAdded
 		p.LinesRemoved += b.LinesDel
+		p.AgentMin += b.AgentMin
+		p.AgentWaitMin += b.AgentWaitMin
 		for k, v := range b.ByProject {
 			p.ByProject[k] += v
 		}

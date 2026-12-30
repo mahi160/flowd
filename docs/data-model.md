@@ -13,9 +13,9 @@ The raw, append-only signal from the tracker.
 |--------|---------|-------|
 | `id`   | INTEGER | PK, autoincrement |
 | `ts`   | TEXT    | ISO 8601 UTC timestamp |
-| `type` | TEXT    | `pane_active` \| `cwd_change` \| `session_change` |
+| `type` | TEXT    | `pane_active` \| `cwd_change` \| `session_change` \| `agents` |
 | `value`| TEXT    | pane ID (active), new cwd (cwd_change), session name (session_change) |
-| `meta` | TEXT    | JSON `PaneMeta`: session, window, pane, command, category, cwd, repo, machine, os, nvim_ft |
+| `meta` | TEXT    | JSON `PaneMeta`: session, window, pane, command, category, cwd, repo, machine, os, nvim_ft. For `agents`: `working` and `waiting`, one session name per agent |
 
 Events older than 90 days are pruned by the daemon's daily cleanup task.
 Blocks are built from events, so the raw events are expendable after

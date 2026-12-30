@@ -9,7 +9,9 @@ fw (binary)
 └── internal/
     ├── fw/                 — core daemon
     │   ├── daemon.go       — process lifecycle, signal handling, goroutine wiring
-    │   ├── track.go        — tmux poller (Tracker) + proctree AI-CLI resolver
+    │   ├── track.go        — pane poller (Tracker) + proctree AI-CLI resolver
+    │   ├── rex.go          — Rex pane, visible session and idle time (macOS)
+    │   ├── agents.go       — agent working / waiting time from `rex events`
     │   ├── proctree.go     — walks /proc (Linux) or ps (macOS) to detect AI CLIs
     │   ├── nvim.go         — reads plugin/flowd.lua state files for nvim panes
     │   ├── block.go        — event aggregation → Block (30-min focus summary)
@@ -38,7 +40,7 @@ plugin/
 
 ```
 runDaemon()
-  ├─ go Tracker.Run(ctx)          — polls tmux every 3 s, writes events
+  ├─ go Tracker.Run(ctx)          — polls Rex/tmux every 3 s, writes events
   ├─ go runScheduler(ctx, …)      — drives block/commit/push cadences
   └─ go ai_sessions.Service loop  — scans JSONL dirs every 30 min
 ```
@@ -46,7 +48,7 @@ runDaemon()
 ## Data flow
 
 ```
-tmux pane
+Rex or tmux pane
   → Tracker.poll()
       → proctree.ResolveAICLI()   (only when interpreter detected)
       → NvimFiletype()            (only when nvim pane + plugin present)

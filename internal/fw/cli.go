@@ -33,7 +33,7 @@ func Run() {
 	root.SetVersionTemplate(fmt.Sprintf("fw %s\n", Version))
 	root.AddCommand(
 		cmdInit(), cmdStart(), cmdStop(), cmdStatus(),
-		cmdSummary(), cmdReport(), cmdDashboard(), cmdSetupTmux(),
+		cmdSummary(), cmdReport(), cmdDashboard(), cmdSetupTmux(), cmdSetupRex(),
 		cmdUpdate(), cmdScanAI(), cmdSetupNvim(),
 	)
 	if err := root.Execute(); err != nil {

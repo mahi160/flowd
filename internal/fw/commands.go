@@ -293,6 +293,16 @@ func cmdSetupTmux() *cobra.Command {
 	}
 }
 
+func cmdSetupRex() *cobra.Command {
+	return &cobra.Command{
+		Use:   "setup-rex",
+		Short: "Add `fw start` to Rex's init.lua",
+		RunE: func(*cobra.Command, []string) error {
+			return SetupRexAutostart()
+		},
+	}
+}
+
 func cmdSetupNvim() *cobra.Command {
 	var force bool
 	c := &cobra.Command{

@@ -38,6 +38,16 @@
         <span> switches</span>
       </Tooltip>
     </div>
+    {#if data.agents.workingMin || data.agents.waitingMin}
+      <div class="text-xs text-stone-500">
+        <Tooltip text="Time your coding agents ran, added up across agents, and time finished or blocked agents sat unread while you were at the computer (up to 30 minutes each). Neither counts as focus.">
+          <span>agents </span>
+          <span class="font-mono tabular-nums font-medium text-stone-700 dark:text-stone-300">{data.agents.workingMin}m</span>
+          <span> · waited on you </span>
+          <span class="font-mono tabular-nums font-medium text-stone-700 dark:text-stone-300">{data.agents.waitingMin}m</span>
+        </Tooltip>
+      </div>
+    {/if}
     <Sparkline data={data.hourly} />
   </div>
 

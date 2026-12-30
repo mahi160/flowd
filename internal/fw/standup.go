@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -119,6 +121,7 @@ func buildRaw(todayBlocks, yestBlocks []Block) string {
 			filesChanged int
 			linesAdded   int
 			linesDel     int
+			tasks        map[string]bool
 		}
 		byProject := map[string]*proj{}
 		// Also collect the repos seen so we can fetch commits.
@@ -133,13 +136,16 @@ func buildRaw(todayBlocks, yestBlocks []Block) string {
 				key = "(unknown)"
 			}
 			if _, ok := byProject[key]; !ok {
-				byProject[key] = &proj{}
+				byProject[key] = &proj{tasks: map[string]bool{}}
 			}
 			p := byProject[key]
 			p.focusMin += b.FocusedMin
 			p.filesChanged += b.FilesAdded
 			p.linesAdded += b.LinesAdded
 			p.linesDel += b.LinesDel
+			for task := range b.Tasks {
+				p.tasks[task] = true
+			}
 			if b.Repo != "" {
 				repoByProject[key] = b.Repo
 			}
@@ -175,6 +181,9 @@ func buildRaw(todayBlocks, yestBlocks []Block) string {
 					p.filesChanged, p.linesAdded, p.linesDel)
 			}
 			sb.WriteString("\n")
+			if len(p.tasks) > 0 {
+				fmt.Fprintf(&sb, "- Tasks: %s\n", strings.Join(slices.Sorted(maps.Keys(p.tasks)), ", "))
+			}
 
 			// Git commits for this project (best-effort).
 			if repoPath := repoByProject[kv.name]; repoPath != "" {

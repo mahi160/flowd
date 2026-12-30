@@ -17,10 +17,6 @@ type Pane struct {
 	Cwd     string
 }
 
-func TmuxRunning() bool {
-	return exec.Command("tmux", "list-sessions").Run() == nil
-}
-
 // AttachedSession returns the session name of the most-recently-active
 // attached client, plus the seconds since that client last had input.
 // Returns ("", 0) if no client is attached.

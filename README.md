@@ -1,6 +1,6 @@
 # flowd
 
-Tracks focused coding time in tmux and commits a summary to a private git repo every 30 minutes. Each commit lands on your GitHub contribution graph at the time you actually worked.
+Tracks focused coding time in Rex and tmux and commits a summary to a private git repo every 30 minutes. Each commit lands on your GitHub contribution graph at the time you actually worked.
 
 No cloud. No account. Data lives in SQLite and a git repo you own.
 
@@ -19,6 +19,7 @@ Sample journal entry:
 
 **Total:** 60 min · 2 blocks · 3 context switches
 **Top repo:** flowd · **Languages:** Go 45min · Shell 15min
+**Agents:** 42min working, 6min waiting on you
 
 > Worked on the proctree resolver and neovim plugin integration.
 > Fixed language attribution for AI CLI panes.
@@ -28,6 +29,8 @@ Sample journal entry:
 **Focus:** 30 min  ·  **Context switches:** 2
 **Repo:** flowd (main)
 **Projects:** flowd 28min · scratch 2min
+**Tasks:** add-rex-support 24min
+**Agents:** 25min working, 4min waiting on you (add-rex-support 25min)
 **Tools:** nvim 18min · pi 7min · git 5min
 **Languages:** Go 16min · Markdown 2min
 **Code:** 7 files (+142 −38)
@@ -38,10 +41,17 @@ Sample journal entry:
 ## Requirements
 
 - macOS or Linux
-- tmux
+- tmux, or [Rex](https://www.superlogical.com/rex) on macOS
 - git (with a verified email on your GitHub account)
 
-flowd only tracks tmux sessions. If you work outside tmux, it won't see it.
+flowd only tracks Rex and tmux panes. If you work outside them, it won't see it.
+
+With Rex, run `fw setup-rex` to start the daemon from `~/.config/rex/init.lua`.
+
+With Rex, entries also show **tasks** (focused time per named session) and
+**agent time**: how long coding agents ran, in any pane, and how long finished
+or blocked agents waited for you. Neither counts towards focused time. See
+[how it works](docs/how-it-works.md#agent-time-rex).
 
 ---
 
@@ -78,6 +88,7 @@ At the end, `fw init` offers to add `fw start` to `~/.tmux.conf` so the daemon s
 ```sh
 fw start          # start daemon in background
 fw stop           # stop the daemon
+fw setup-rex      # start fw whenever the Rex server loads its config
 fw status         # daemon status + event/block counts
 fw summary        # show the current in-progress block
 fw summary --save # force-close the current block and write it now
@@ -92,7 +103,7 @@ Logs: `~/.local/share/flowd/flowd.log`
 
 ## How it works
 
-Every 3 seconds, flowd checks your active tmux pane and records:
+Every 3 seconds, flowd checks the Rex or tmux pane you are using and records:
 
 - which git repo and project directory you're in
 - which command is running (`nvim`, `git`, `pi`, `claude`, etc.)
@@ -199,6 +210,7 @@ gracefully when the plugin is absent. See [docs/nvim-plugin.md](docs/nvim-plugin
 - [ADR: process-tree AI detection](docs/adr/0001-process-tree-ai-detection.md)
 - [ADR: nvim plugin file contract](docs/adr/0002-nvim-plugin-file-contract.md)
 - [ADR: static dashboard embed](docs/adr/0003-static-dashboard-embed.md)
+- [ADR: finding the focused Rex pane](docs/adr/0004-rex-focus.md)
 
 ---
 

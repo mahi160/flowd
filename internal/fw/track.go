@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -12,7 +13,14 @@ const (
 	EvActive        = "pane_active"
 	EvCwdChange     = "cwd_change"
 	EvSessionChange = "session_change" // project/context switch
+	EvAgents        = "agents"         // agents working or waiting this tick
 )
+
+// agentTick is the meta of an EvAgents event: one session label per agent.
+type agentTick struct {
+	Working []string `json:"working,omitempty"`
+	Waiting []string `json:"waiting,omitempty"`
+}
 
 // pidCacheEntry holds a resolved AI-CLI result for a specific pane PID
 // so we don't call ResolveAICLI on every 3-second poll tick.
@@ -92,6 +100,7 @@ type Tracker struct {
 	// scanning the state directory on every poll tick.
 	nvimCache map[string]nvimCacheEntry
 	pollCount int // used to schedule periodic cache cleanup
+	agents    *agentWatcher
 }
 
 func NewTracker(d *DB, pollSec, idleSec int, watchDirs []string) *Tracker {
@@ -107,11 +116,19 @@ func NewTracker(d *DB, pollSec, idleSec int, watchDirs []string) *Tracker {
 		repoCache: map[string]string{},
 		pidCache:  map[int]pidCacheEntry{},
 		nvimCache: map[string]nvimCacheEntry{},
+		agents:    newAgentWatcher(),
 	}
 }
 
 func (t *Tracker) Run(ctx context.Context) {
-	t.waitForTmux(ctx)
+	// Wait for the watcher on the way out, so its `rex events` child is killed.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t.agents.run(ctx, len(t.watchDirs) > 0)
+	}()
 	tk := time.NewTicker(t.interval)
 	defer tk.Stop()
 	for {
@@ -119,23 +136,37 @@ func (t *Tracker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tk.C:
-			// No separate TmuxRunning() check per tick: AttachedSession()
-			// inside poll() already returns "" when the server is gone,
-			// saving one tmux subprocess every interval.
 			t.poll()
 		}
 	}
 }
 
-func (t *Tracker) waitForTmux(ctx context.Context) {
-	for !TmuxRunning() {
-		slog.Info("waiting for tmux")
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Second):
+// activePane returns the pane the user is looking at and the seconds since
+// their last input, or nil when neither Rex nor tmux has one.
+//
+// Rex wins while it is the frontmost app, unless its focused pane runs tmux:
+// then tmux knows the real pane.
+func activePane() (*Pane, int) {
+	if RexFrontmost() {
+		p, idle, err := RexPane()
+		if err != nil {
+			slog.Debug("rex pane", "err", err)
+			return nil, 0
+		}
+		if p.Command != "tmux" {
+			return p, idle
 		}
 	}
+	session, idle := AttachedSession()
+	if session == "" {
+		return nil, 0
+	}
+	p, err := ActivePane(session)
+	if err != nil {
+		slog.Debug("active pane", "err", err)
+		return nil, 0
+	}
+	return p, idle
 }
 
 func (t *Tracker) poll() {
@@ -156,15 +187,17 @@ func (t *Tracker) poll() {
 		}
 	}
 
-	session, idle := AttachedSession()
-	if session == "" {
+	p, idle := activePane()
+	// Before the early returns: agents work while the user is elsewhere.
+	t.sampleAgents(p)
+	if p == nil {
 		if t.last != nil {
-			slog.Debug("tmux detached or gone")
+			slog.Debug("no tmux or rex pane in use")
 			t.last = nil
 		}
 		return
 	}
-	// Checked after the session so ioreg (macOS) only runs while attached.
+	// Checked after the pane so ioreg (macOS) only runs while one is in use.
 	if ScreenClosed() {
 		if t.last != nil {
 			slog.Debug("screen closed, pausing tracking")
@@ -177,11 +210,6 @@ func (t *Tracker) poll() {
 			slog.Debug("user idle", "sec", idle)
 			t.last = nil
 		}
-		return
-	}
-	p, err := ActivePane(session)
-	if err != nil {
-		slog.Debug("active pane", "err", err)
 		return
 	}
 	if !t.inWatchDirs(p.Cwd) {
@@ -225,6 +253,30 @@ func (t *Tracker) poll() {
 		}
 	}
 	t.last = p
+}
+
+// sampleAgents records which agents are working or waiting on the user. p is
+// the pane in front of them, nil if they're outside Rex and tmux.
+func (t *Tracker) sampleAgents(p *Pane) {
+	focused := ""
+	if p != nil {
+		focused = p.PaneID
+	}
+	working, waiting := t.agents.sample(focused, t.userPresent(), t.inWatchDirs, time.Now())
+	if len(working)+len(waiting) == 0 {
+		return
+	}
+	meta, _ := json.Marshal(agentTick{Working: working, Waiting: waiting})
+	t.write(EvAgents, "", string(meta))
+}
+
+// userPresent reports whether someone is at the machine, in any app.
+func (t *Tracker) userPresent() bool {
+	idle, err := systemIdleSec()
+	if err != nil {
+		return false
+	}
+	return (t.idleSec <= 0 || idle < t.idleSec) && !ScreenClosed()
 }
 
 // resolveCommand returns the effective (command, category) pair for a pane.
